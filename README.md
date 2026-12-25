@@ -1,2 +1,21 @@
 # ci-workflows
-Reusable GitHub Actions workflows: test, scan, build, sign (consume by tag)
+
+Reusable GitHub Actions workflows for the DevOps lab. Consumers pin a tag, never `main`.
+
+| Workflow | What it checks |
+|---|---|
+| `terraform.yml` | `fmt`, `validate`, TFLint, `terraform test`, Checkov |
+| `secret-scan.yml` | Gitleaks over the full history |
+
+```yaml
+jobs:
+  terraform:
+    uses: chanwit-devops-lab/ci-workflows/.github/workflows/terraform.yml@1.0.0
+    with:
+      directories: '["kind-cluster"]'
+  secrets:
+    uses: chanwit-devops-lab/ci-workflows/.github/workflows/secret-scan.yml@1.0.0
+```
+
+Actions are pinned by commit and images by digest. Tags are `x.y.z`: a removed
+or renamed input is a major change.
