@@ -6,6 +6,9 @@ Reusable GitHub Actions workflows for the DevOps lab. Consumers pin a tag, never
 |---|---|
 | `terraform.yml` | `fmt`, `validate`, TFLint, `terraform test`, Checkov |
 | `secret-scan.yml` | Gitleaks over the full history |
+| `dependency-scan.yml` | Trivy on lock files and Dockerfiles |
+| `codeql.yml` | CodeQL static analysis |
+| `container-image.yml` | Builds and scans an image, then pushes it with an SBOM and signs it |
 
 ```yaml
 jobs:

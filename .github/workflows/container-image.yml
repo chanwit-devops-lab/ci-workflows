@@ -1,0 +1,103 @@
+name: container-image
+
+# Reusable. Builds an image, blocks on fixable High/Critical vulnerabilities,
+# then pushes and signs it. Signatures carry the identity of this file, which is
+# what the clusters verify.
+#
+# A caller that pushes must grant: contents: read, packages: write, id-token: write
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: Full image name without a tag, such as ghcr.io/org/name.
+        type: string
+        required: true
+      context:
+        description: Build context, relative to the repo root.
+        type: string
+        required: true
+      platforms:
+        type: string
+        default: linux/amd64,linux/arm64
+      push:
+        description: Push and sign the image. Leave false on pull requests.
+        type: boolean
+        default: false
+    outputs:
+      digest:
+        description: Digest of the pushed image index.
+        value: ${{ jobs.image.outputs.digest }}
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      IMAGE: ${{ inputs.image }}
+      CONTEXT: ${{ inputs.context }}
+      PLATFORMS: ${{ inputs.platforms }}
+      SOURCE: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and scan every platform
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/scan" "$RUNNER_TEMP/trivy"
+          ignore=()
+          if [ -f .trivyignore.yaml ]; then ignore=(--ignorefile /repo/.trivyignore.yaml); fi
+          for platform in ${PLATFORMS//,/ }; do
+            arch="${platform#*/}"
+            echo "::group::build $platform"
+            docker buildx build --platform "$platform" \
+              --label "org.opencontainers.image.source=$SOURCE" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --output "type=docker,dest=$RUNNER_TEMP/scan/$arch.tar" "$CONTEXT"
+            echo "::endgroup::"
+            docker run --rm \
+              -v "$RUNNER_TEMP/scan:/scan:ro" -v "$RUNNER_TEMP/trivy:/root/.cache" -v "$PWD:/repo:ro" \
+              ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --input "/scan/$arch.tar" --scanners vuln \
+              --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress "${ignore[@]}"
+          done
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: inputs.push
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # Layers come from the build cache, so this pushes what was scanned.
+      - name: Push with SBOM and provenance
+        id: push
+        if: inputs.push
+        run: |
+          set -euo pipefail
+          docker buildx build --platform "$PLATFORMS" --push \
+            --tag "$IMAGE:sha-${GITHUB_SHA:0:12}" \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --annotation "index:org.opencontainers.image.source=$SOURCE" \
+            --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
+            --sbom=true --provenance=mode=max \
+            --metadata-file "$RUNNER_TEMP/metadata.json" "$CONTEXT"
+          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed \`$IMAGE:sha-${GITHUB_SHA:0:12}@$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: inputs.push
+
+      - name: Sign
+        if: inputs.push
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
