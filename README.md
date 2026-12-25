@@ -9,6 +9,7 @@ Reusable GitHub Actions workflows for the DevOps lab. Consumers pin a tag, never
 | `dependency-scan.yml` | Trivy on lock files and Dockerfiles |
 | `codeql.yml` | CodeQL static analysis |
 | `container-image.yml` | Builds and scans an image, then pushes it with an SBOM and signs it |
+| `promote.yml` | Opens the pull request in `gitops` that deploys the images a run signed |
 
 ```yaml
 jobs:
