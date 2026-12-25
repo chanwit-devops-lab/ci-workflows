@@ -1,0 +1,27 @@
+name: dependency-scan
+
+# Reusable. Checks lock files and Dockerfiles for fixable High/Critical issues.
+# Exceptions go in .trivyignore.yaml with a statement and an expired_at date.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Trivy
+        run: |
+          set -euo pipefail
+          ignore=()
+          if [ -f .trivyignore.yaml ]; then ignore=(--ignorefile /repo/.trivyignore.yaml); fi
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 fs /repo \
+            --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 --no-progress "${ignore[@]}"
