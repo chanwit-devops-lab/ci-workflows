@@ -4,9 +4,11 @@ name: dependency-scan
 # Exceptions go in .trivyignore.yaml with a statement and an expired_at date.
 on:
   workflow_call:
-
-permissions:
-  contents: read
+    inputs:
+      upload_results:
+        description: Send results to GitHub code scanning. The caller must grant security-events write.
+        type: boolean
+        default: false
 
 jobs:
   trivy:
@@ -16,6 +18,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Every finding, including those that do not block.
+      - name: Report
+        if: inputs.upload_results
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/report:/report" ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 fs /repo \
+            --scanners vuln,misconfig --format sarif --output /report/trivy.sarif --no-progress
+
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: inputs.upload_results
+        with:
+          sarif_file: ${{ runner.temp }}/report/trivy.sarif
+          category: trivy-dependencies
 
       - name: Trivy
         run: |

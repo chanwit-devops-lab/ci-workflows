@@ -20,5 +20,10 @@ jobs:
     uses: chanwit-devops-lab/ci-workflows/.github/workflows/secret-scan.yml@1.0.0
 ```
 
+Set `upload_results: true` to send every finding to GitHub code scanning, where
+DefectDojo collects them. The calling job must then grant `contents: read`,
+`actions: read` and `security-events: write`. Do this on `main` only, so pull
+requests do not change the recorded state.
+
 Actions are pinned by commit and images by digest. Tags are `x.y.z`: a removed
 or renamed input is a major change.
